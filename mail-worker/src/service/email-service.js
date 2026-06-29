@@ -22,6 +22,7 @@ import domainUtils from '../utils/domain-uitls';
 import account from "../entity/account";
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
+import { exactAccountEmailListOptions } from './email-list-query';
 
 const emailService = {
 
@@ -770,6 +771,10 @@ const emailService = {
 	},
 
 	async allList(c, params) {
+		const exactOptions = exactAccountEmailListOptions(params);
+		if (exactOptions) {
+			return await this.allListExactAccountEmail(c, exactOptions);
+		}
 
 		let { emailId, size, name, subject, accountEmail, userEmail, type, timeSort } = params;
 
@@ -879,6 +884,33 @@ const emailService = {
 		}
 
 		return { list: list, total: totalRow.total, latestEmail };
+	},
+
+	async allListExactAccountEmail(c, options) {
+		const { accountEmail, size, emailId, timeSort } = options;
+
+		const query = orm(c).select().from(email)
+			.where(and(
+				timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId),
+				eq(email.type, emailConst.type.RECEIVE),
+				ne(email.status, emailConst.status.SAVING),
+				sql`${email.toEmail} COLLATE NOCASE = ${accountEmail}`
+			));
+
+		if (timeSort) {
+			query.orderBy(asc(email.emailId));
+		} else {
+			query.orderBy(desc(email.emailId));
+		}
+
+		const list = await query.limit(size).all();
+		const latestEmail = list[0] || {
+			emailId: 0,
+			accountId: 0,
+			userId: 0,
+		};
+
+		return { list, total: list.length, latestEmail };
 	},
 
 	async allEmailLatest(c, params) {
